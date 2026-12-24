@@ -1,0 +1,20 @@
+@page "/"
+@implements IDisposable
+@inject InventoryHub.Client.Services.InventoryApi Api
+<h1>Inventory overview</h1><p>Manage products, track stock, and search inventory.</p>
+<div class="toolbar"><input aria-label="Search inventory" placeholder="Search products or categories" @bind="search" @bind:event="oninput" /><button @onclick="Search">Search</button><button @onclick="New">+ Add product</button><button @onclick="Load">Refresh</button></div>
+@if(error is not null){<div class="error" role="alert">@error</div>}
+@if(loading){<p>Loading inventory...</p>}
+else {<p><strong>@total</strong> matching products</p><div class="tablewrap"><table><thead><tr><th>Name</th><th>Category</th><th>Stock</th><th>Price</th><th>Actions</th></tr></thead><tbody>@foreach(var p in items){<tr><td>@p.Name</td><td>@p.Category</td><td>@p.Quantity</td><td>@p.Price.ToString("C")</td><td><button @onclick="()=>Edit(p)">Edit</button><button class="danger" @onclick="()=>Remove(p.Id)">Delete</button></td></tr>}</tbody></table></div><div class="toolbar"><button disabled="@(page<=1)" @onclick="Prev">Previous</button><span>Page @page / @Math.Max(1,(int)Math.Ceiling(total/8.0))</span><button disabled="@(page*8>=total)" @onclick="Next">Next</button></div>}
+@if(showForm){<section class="panel"><h2>@(editingId is null?"Add product":"Edit product")</h2><EditForm Model="form" OnValidSubmit="Save" FormName="productForm"><DataAnnotationsValidator/><ValidationSummary/><label>Name <InputText @bind-Value="form.Name" /></label><label>Category <InputText @bind-Value="form.Category" /></label><label>Quantity <InputNumber @bind-Value="form.Quantity" /></label><label>Price <InputNumber @bind-Value="form.Price" /></label><div class="toolbar"><button type="submit" disabled="@saving">@(saving?"Saving...":"Save")</button><button type="button" @onclick="()=>showForm=false">Cancel</button></div></EditForm></section>}
+@code {
+ Product[] items=[]; string search="";string? error;int page=1,total;bool loading=true,showForm,saving;int? editingId;ProductInput form=new();CancellationTokenSource? current;
+ protected override async Task OnInitializedAsync()=>await Load();
+ async Task Load(){current?.Cancel();current?.Dispose();var cts=new CancellationTokenSource();current=cts;loading=true;error=null;try{var result=await Api.List(search,page,cts.Token);if(!cts.IsCancellationRequested){items=result.Items;total=result.Total;}}catch(OperationCanceledException){}catch(Exception){if(!cts.IsCancellationRequested)error="Unable to load inventory. Check that the API is running on port 5200.";}finally{if(ReferenceEquals(current,cts))loading=false;}}
+ async Task Search(){page=1;await Load();}async Task Prev(){page--;await Load();}async Task Next(){page++;await Load();}
+ void New(){editingId=null;form=new();showForm=true;error=null;}
+ void Edit(Product p){editingId=p.Id;form=new(){Name=p.Name,Category=p.Category,Quantity=p.Quantity,Price=p.Price};showForm=true;error=null;}
+ async Task Save(){saving=true;error=null;try{if(editingId is int id)await Api.Update(id,form);else await Api.Create(form);showForm=false;await Load();}catch(Exception){error="Save failed. Verify the fields and API connection.";}finally{saving=false;}}
+ async Task Remove(int id){error=null;try{await Api.Delete(id);await Load();}catch(Exception){error="Could not delete the product.";}}
+ public void Dispose(){current?.Cancel();current?.Dispose();}
+}
